@@ -546,6 +546,7 @@ async function loadUsage(force) {
   if (uLoading) return; uLoading = true;
   if (force || !uData) document.getElementById('uBody').innerHTML = '<div class="empty">กำลังคำนวณ...</div>';
   try {
+    for (let i = 0; i < 16 && !rewardUID; i++) await new Promise(r => setTimeout(r, 250)); // รอ LINE login สูงสุด 4 วิ
     const res = await gasGet({ action: 'getUsageRanking', uid: rewardUID || '' });
     if (res && res.success) { uData = res; renderUsage(); }
     else document.getElementById('uBody').innerHTML = '<div class="empty">โหลดไม่สำเร็จ ' + ((res && res.message) || '') + '</div>';
