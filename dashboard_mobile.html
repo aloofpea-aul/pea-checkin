@@ -586,7 +586,7 @@ function renderUsage() {
     return;
   }
   const isQ = uView === 'q';
-  const rows = d.rows.map(r => Object.assign({}, r, isQ ? { sc: r.q, days: r.qDays, on: r.qOn, full: r.qFull } : { sc: r.m, days: r.mDays, on: r.mOn, full: r.mFull })).sort((a, b) => b.sc - a.sc);
+  const rows = d.rows.map(r => Object.assign({}, r, isQ ? { sc: r.q, days: r.qDays, on: r.qOn, full: r.qFull, req: r.qReq, rk: r.qRank } : { sc: r.m, days: r.mDays, on: r.mOn, full: r.mFull, req: r.mReq, rk: r.mRank })).sort((a, b) => (b.sc - a.sc) || ((a.rk || 999) - (b.rk || 999)));
   H.innerHTML = isQ
     ? '<div class="u-cd"><div><b>' + uEsc(d.quarterLabel) + '</b>รอบรางวัล</div><div><b>' + d.daysLeft + ' วัน</b>ก่อนตัดสิน</div><div><b>' + d.reqQ + '</b>วันทำงานถึงตอนนี้</div></div><p class="u-note" style="margin-top:8px">มอบรางวัลทุกไตรมาส · ดูอันดับเคลื่อนไหวได้ทุกวัน · อัปเดต ' + uEsc(d.updatedAt) + '</p>'
     : '<div class="u-cd"><div><b>เดือนนี้</b>ดูความเคลื่อนไหว</div><div><b>' + d.reqM + '</b>วันทำงานถึงตอนนี้</div></div>';
@@ -594,7 +594,7 @@ function renderUsage() {
   const M = ['🥈','🥇','🥉'], BC = ['#ADB5BD','#F2B705','#D9895B'], hh = [62,86,46];
   const pod = L => { const t = L.slice(0,3); while (t.length < 3) t.push(null); return '<div class="u-pod">' + [t[1],t[0],t[2]].map((p,i) => p ? '<div class="u-pd">' + uAv(p, i === 1 ? '<span class="u-crown">👑</span>' : '') + '<div class="nm">' + uEsc(p.name) + '</div><div class="sc">' + p.sc + ' คะแนน ' + (isQ ? uMv(p.mv) : '') + '</div><div class="u-bar" style="height:' + hh[i] + 'px;background:' + BC[i] + '">' + M[i] + '</div></div>' : '<div class="u-pd"></div>').join('') + '</div>'; };
   const list = L => L.map((p,i) => { const l = uLv(p.sc); return '<div class="u-row' + (i < 3 ? ' win' : '') + '"><div class="u-rk">' + (i < 3 ? ['🥇','🥈','🥉'][i] : i + 1) + '</div>' + uAv(p) +
-    '<div class="u-info"><div class="n">' + uEsc(p.name) + '<span class="u-pill" style="background:' + l[4] + ';color:' + l[3] + '">' + l[2] + ' ' + l[1] + '</span></div><div class="u-meter"><i style="width:' + p.sc + '%;background:' + l[3] + '"></i></div><div class="m">มา ' + p.days + ' วัน · ตรงเวลา ' + p.on + ' · ครบเวลา ' + p.full + '</div></div>' +
+    '<div class="u-info"><div class="n">' + uEsc(p.name) + '<span class="u-pill" style="background:' + l[4] + ';color:' + l[3] + '">' + l[2] + ' ' + l[1] + '</span></div><div class="u-meter"><i style="width:' + p.sc + '%;background:' + l[3] + '"></i></div><div class="m">มา ' + p.days + (p.req != null ? '/' + p.req : '') + ' วัน · ตรงเวลา ' + p.on + ' · ครบเวลา ' + p.full + '</div></div>' +
     '<div class="u-pt"><b>' + p.sc + '</b>' + (isQ ? uMv(p.mv) : '') + (isQ ? '<div class="u-mini">' + (p.months || []).map(v => '<i style="height:' + (v == null ? 2 : Math.max(2, v * 0.22)) + 'px' + (v == null ? ';opacity:.3' : '') + '"></i>').join('') + '</div>' : '') + '</div></div>'; }).join('');
   const groups = U_GROUPS.map(g => { const L = rows.filter(r => r.group === g[0] && r.days > 0); const all = rows.filter(r => r.group === g[0]).length;
     return '<div class="u-card"><div class="u-ch"><h3>' + g[1] + ' ' + g[0] + '</h3><small>ใช้แอป ' + L.length + '/' + all + ' คน</small></div><p class="u-note" style="margin:-4px 0 6px">' + g[2] + '</p>' + (L.length ? pod(L) + '<div class="u-list">' + list(L) + '</div>' : '<div class="empty">ยังไม่มีข้อมูล</div>') + '</div>'; }).join('');
@@ -608,6 +608,7 @@ function renderUsage() {
     '<b>50</b><span><b>มาลงเวลาเอง</b> · จำนวนวันที่ลงเวลา ÷ วันทำงาน (จ.–ส. หักวันหยุดนักขัตฤกษ์)</span>' +
     '<b>30</b><span><b>เข้าตรงเวลา</b> · เช็คอินไม่เกิน 08:30 น. (แม่บ้าน 07:30 · กะ B1 ไม่เกินเวลาเริ่มกะ +30 นาที)</span>' +
     '<b>20</b><span><b>อยู่ครบเวลา</b> · เช็คเอาต์ 17:00 น. ขึ้นไป (16:30–16:59 ได้ครึ่ง) · <b>วันเสาร์ 12:00 น. ขึ้นไปนับเต็มวัน</b> · แม่บ้าน 16:00 · กะ B1 อยู่ครบ 7.5 ชม.</span></div>' +
+    '<div class="u-sat" style="line-height:1.6">⚖️ <b>ความยุติธรรม</b><br>• วันลาที่อนุมัติแล้ว ไม่นับเป็นวันทำงาน (ไม่ถูกหักคะแนน)<br>• วันที่ระบบล่ม แอดมินกำหนดเป็นวันยกเว้นได้' + ((d.exemptDays && d.exemptDays.length) ? ' (ไตรมาสนี้: ' + d.exemptDays.map(uThaiDate).join(', ') + ')' : '') + '<br>• คนที่เริ่มใช้แอปกลางไตรมาส นับตั้งแต่วันที่ลงทะเบียน<br>• ชุดแก้ไฟ B1 คิดตรงเวลา/ครบเวลาเป็น % ของกะที่เข้า<br>• คะแนนเท่ากัน → ดูจำนวนวันตรงเวลา แล้วเวลาเข้าเฉลี่ย (เช้ากว่าชนะ)<br>• "มา 60/70 วัน" = มาเอง 60 วัน จากวันที่ต้องมา 70 วัน</div>' +
     '<p class="u-note" style="margin-top:8px">กลุ่มพนักงาน: วันทำงาน จ.–ศ. เวลา 08:30–16:30 · เข้าไม่เกิน 09:00 นับตรงเวลา · ออก 16:30 ขึ้นไปนับครบ (16:00–16:29 ได้ครึ่ง)</p>' +
     '<div class="u-levels" style="margin-top:12px">' + U_LV.map(l => '<div class="u-lv" style="background:' + l[4] + ';color:' + l[3] + '"><b>' + l[2] + '</b><span>' + l[1] + '<br>' + (l[0] ? l[0] + '+' : '<40') + '</span></div>').join('') + '</div>' +
     '<p class="u-note" style="margin-top:8px">การลงเวลาที่คนอื่นบันทึกแทน ไม่นับเป็นการใช้แอปของเจ้าตัว</p></div>';
