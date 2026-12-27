@@ -330,7 +330,7 @@ input[type="date"],input[type="month"]{flex:1;border:1.5px solid var(--border);b
   <div id="rwUsage" style="display:none">
     <div class="u-card">
       <div class="u-ch"><h3>🏅 ขาประจำแอปลงเวลา</h3><button class="btn-sm btn-p" onclick="loadUsage(true)" style="font-size:11px;padding:5px 10px">🔄</button></div>
-      <div class="u-seg" style="margin:0" id="uPer"><span onclick="uSetView('day',this)">📅 วันนี้</span><span onclick="uSetView('month',this)">🗓️ เดือนนี้</span><span class="on" onclick="uSetView('q',this)">🎁 ไตรมาสนี้</span></div>
+      <div class="u-seg" style="margin:0" id="uPer"><span onclick="uSetView('day',this)">📅 วันนี้</span><span onclick="uSetView('month',this)">🗓️ เดือนนี้</span><span class="on" onclick="uSetView('q',this)">🎁 ไตรมาส</span><span onclick="uSetView('arch',this)">📜 ย้อนหลัง</span></div>
       <div id="uHdr"></div>
     </div>
     <div id="uBody"><div class="empty">กำลังโหลด...</div></div>
@@ -526,7 +526,7 @@ async function gasGet(params) {
 
 
 // ==================== ขาประจำแอป (usage ranking) ====================
-let uData = null, uView = 'q', uLoading = false, hofLoaded = false;
+let uData = null, uView = 'q', uLoading = false, hofLoaded = false, rewardInitDone = false;
 function rwSwitch(name, el) {
   document.querySelectorAll('#rwSeg span').forEach(s => s.classList.remove('on'));
   el.classList.add('on');
@@ -546,7 +546,7 @@ async function loadUsage(force) {
   if (uLoading) return; uLoading = true;
   if (force || !uData) document.getElementById('uBody').innerHTML = '<div class="empty">กำลังคำนวณ...</div>';
   try {
-    for (let i = 0; i < 16 && !rewardUID; i++) await new Promise(r => setTimeout(r, 250)); // รอ LINE login สูงสุด 4 วิ
+    for (let i = 0; i < 40 && !rewardUID && !rewardInitDone; i++) await new Promise(r => setTimeout(r, 250)); // รอ LINE login เสร็จ (สูงสุด 10 วิ)
     const res = await gasGet({ action: 'getUsageRanking', uid: rewardUID || '' });
     if (res && res.success) { uData = res; renderUsage(); }
     else document.getElementById('uBody').innerHTML = '<div class="empty">โหลดไม่สำเร็จ ' + ((res && res.message) || '') + '</div>';
@@ -555,7 +555,8 @@ async function loadUsage(force) {
 }
 const U_LV = [[85,'ใช้ประจำ','🔥','#E8590C','#FFF0E6'],[70,'ใช้บ่อย','👍','#2B8A3E','#E9F7EC'],[40,'ใช้บ้าง','🙂','#1971C2','#E7F1FB'],[0,'ยังไม่ค่อยใช้','💤','#868E96','#F1F3F5']];
 const U_COL = ['#005A9C','#7048E8','#0CA678','#E8590C','#C2255C','#1098AD','#5C940D','#D6336C'];
-const U_GROUPS = [['ลูกจ้างประจำวัน','👷','ลูกจ้างทุกประเภท + พขร.(บ) + แม่บ้าน · ทำงาน จ.–ส.'],['ชุดแก้ไฟ B1 (เข้ากะ)','⚡','เข้าเวรเป็นกะ 1/2/3 · แข่งกันเองในชุด']];
+const U_GROUPS = [['ลูกจ้างประจำวัน','👷','ลูกจ้างทุกประเภท + พขร.(บ) + แม่บ้าน · ทำงาน จ.–ส.'],['ชุดแก้ไฟ B1 (เข้ากะ)','⚡','เข้าเวรเป็นกะ 1/2/3 · แข่งกันเองในชุด'],['พนักงาน','🧑‍💼','พนักงาน กฟภ. · ทำงาน จ.–ศ. 08:00–17:00 · แข่งกันเองในกลุ่ม']];
+let uArch = null;
 const uLv = s => U_LV.find(l => s >= l[0]);
 const uEsc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function uAv(p, extra) {
@@ -568,10 +569,12 @@ const uThaiDate = ds => { if (!ds) return '—'; const d = new Date(ds + 'T12:00
 function renderUsage() {
   const d = uData; if (!d) return;
   const H = document.getElementById('uHdr'), B = document.getElementById('uBody');
+  if (uView === 'arch') { renderUsageArchive(H, B); return; }
   if (uView === 'day') {
     const T = d.today || []; const on = T.filter(t => t.on).length, full = T.filter(t => t.full === 1).length;
+    const nStaff = T.filter(t => t.group === 'พนักงาน').length, nWork = T.length - nStaff;
     H.innerHTML = '<p class="u-note" style="margin-top:10px">วันทำงานล่าสุด: <b>' + uThaiDate(d.lastWork) + '</b> · อัปเดต ' + uEsc(d.updatedAt) + '</p>' +
-      '<div class="u-cd"><div><b>' + T.length + '/' + d.totalEmployees + '</b>ลงเวลาเอง</div><div><b>' + on + '</b>เข้าตรงเวลา</div><div><b>' + full + '</b>อยู่ครบเวลา</div></div>' +
+      '<div class="u-cd"><div><b>' + nWork + '/' + d.totalEmployees + '</b>ลูกจ้างลงเวลา' + (nStaff ? '<br>+ พนักงาน ' + nStaff : '') + '</div><div><b>' + on + '</b>เข้าตรงเวลา</div><div><b>' + full + '</b>อยู่ครบเวลา</div></div>' +
       (d.lastWorkIsSat ? '<div class="u-sat">🗓️ วันเสาร์: เช็คเอาต์ตั้งแต่ 12:00 น. นับเป็นอยู่ครบเต็มวัน</div>' : '');
     const moved = d.rows.filter(r => r.mv);
     B.innerHTML = '<div class="u-card"><div class="u-ch"><h3>✅ ใครลงเวลาแล้ว</h3><small>เรียงตามเวลาเข้า</small></div>' +
@@ -605,8 +608,34 @@ function renderUsage() {
     '<b>50</b><span><b>มาลงเวลาเอง</b> · จำนวนวันที่ลงเวลา ÷ วันทำงาน (จ.–ส. หักวันหยุดนักขัตฤกษ์)</span>' +
     '<b>30</b><span><b>เข้าตรงเวลา</b> · เช็คอินไม่เกิน 08:30 น. (แม่บ้าน 07:30 · กะ B1 ไม่เกินเวลาเริ่มกะ +30 นาที)</span>' +
     '<b>20</b><span><b>อยู่ครบเวลา</b> · เช็คเอาต์ 17:00 น. ขึ้นไป (16:30–16:59 ได้ครึ่ง) · <b>วันเสาร์ 12:00 น. ขึ้นไปนับเต็มวัน</b> · แม่บ้าน 16:00 · กะ B1 อยู่ครบ 7.5 ชม.</span></div>' +
+    '<p class="u-note" style="margin-top:8px">กลุ่มพนักงาน นับวันทำงาน จ.–ศ. (ไม่นับวันเสาร์)</p>' +
     '<div class="u-levels" style="margin-top:12px">' + U_LV.map(l => '<div class="u-lv" style="background:' + l[4] + ';color:' + l[3] + '"><b>' + l[2] + '</b><span>' + l[1] + '<br>' + (l[0] ? l[0] + '+' : '<40') + '</span></div>').join('') + '</div>' +
     '<p class="u-note" style="margin-top:8px">การลงเวลาที่คนอื่นบันทึกแทน ไม่นับเป็นการใช้แอปของเจ้าตัว</p></div>';
+}
+
+async function renderUsageArchive(H, B) {
+  H.innerHTML = '<p class="u-note" style="margin-top:10px">ผลไตรมาสที่จบแล้ว ระบบบันทึกให้อัตโนมัติคืนแรกของไตรมาสใหม่</p>';
+  if (!uArch) {
+    B.innerHTML = '<div class="empty">กำลังโหลด...</div>';
+    const res = await gasGet({ action: 'getUsageArchive' });
+    uArch = (res && res.success) ? res.quarters : [];
+    if (uView !== 'arch') return;
+  }
+  if (!uArch.length) { B.innerHTML = '<div class="u-card"><div class="empty">ยังไม่มีผลย้อนหลัง</div></div>'; return; }
+  const sel = '<select id="uArchSel" onchange="uArchShow(this.value)" style="width:100%;padding:10px;border:1.5px solid var(--border);border-radius:10px;font-family:inherit;font-size:14px;margin-top:10px">' +
+    uArch.map((q, i) => '<option value="' + i + '">' + uEsc(q.label) + '</option>').join('') + '</select>';
+  H.innerHTML += sel;
+  uArchShow(0);
+}
+function uArchShow(i) {
+  const q = uArch[Number(i)], B = document.getElementById('uBody'); if (!q) return;
+  const winners = q.rows.filter(r => r.reward);
+  let html = '<div class="u-card"><div class="u-ch"><h3>🎁 ผู้ได้รับรางวัล ' + uEsc(q.label) + '</h3></div>' +
+    (winners.length ? U_GROUPS.map(g => { const W = winners.filter(r => r.group === g[0]); return W.length ? '<div class="u-gt">' + g[0] + '</div>' + W.map(r => '<div class="u-rw"><div class="u-medal">' + (['🥇','🥈','🥉'][r.rank - 1] || '🏅') + '</div><div class="t"><b>' + uEsc(r.name) + '</b><span>อันดับ ' + r.rank + ' · ' + r.score + ' คะแนน</span></div></div>').join('') : ''; }).join('') : '<div class="u-note">ไม่มีผู้ผ่านเกณฑ์</div>') + '</div>';
+  html += U_GROUPS.map(g => { const L = q.rows.filter(r => r.group === g[0]).sort((a, b) => a.rank - b.rank); if (!L.length) return '';
+    return '<div class="u-card"><div class="u-ch"><h3>' + g[1] + ' ' + g[0] + '</h3><small>' + L.length + ' คน</small></div><div class="u-list" style="margin-top:0">' +
+      L.map(r => { const l = uLv(r.score); return '<div class="u-row' + (r.reward ? ' win' : '') + '"><div class="u-rk">' + (r.rank <= 3 ? ['🥇','🥈','🥉'][r.rank - 1] : r.rank) + '</div><div class="u-info"><div class="n">' + uEsc(r.name) + '<span class="u-pill" style="background:' + l[4] + ';color:' + l[3] + '">' + l[2] + ' ' + l[1] + '</span></div><div class="m">มา ' + r.days + ' วัน · ตรงเวลา ' + r.on + ' · ครบเวลา ' + r.full + '</div></div><div class="u-pt"><b>' + r.score + '</b></div></div>'; }).join('') + '</div></div>'; }).join('');
+  B.innerHTML = html;
 }
 
 // ==================== Init ====================
@@ -781,6 +810,7 @@ async function initReward() {
     console.error('LIFF error:', e);
     liffErrorMsg = e && e.message ? e.message : String(e);
   }
+  rewardInitDone = true;
   if (rewardUID) {
     const res = await gasGet({ action: 'getMyReward', uid: rewardUID });
     if (res && res.success) renderMyScore(res);
