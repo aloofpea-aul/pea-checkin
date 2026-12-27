@@ -648,6 +648,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('selfieDate').value = fmtDate(today);
   document.getElementById('rewardMonthPicker').value = fmtMonth(today);
   loadToday();   // โหลดตัวเลขวันนี้ทันทีที่เปิดหน้า ไม่ต้องกดรีเฟรช
+  loadWeeklyChart();   // กราฟชั่วโมงสัปดาห์นี้ โหลดพร้อมกัน
 });
 
 // ==================== Tabs ====================
