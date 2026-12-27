@@ -183,6 +183,9 @@
 
 <div class="main">
 
+  <div id="offlineBar" style="display:none;background:#B35C00;color:#fff;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:12px"></div>
+  <div class="card" id="offlineCard" style="display:none;margin-bottom:12px"></div>
+
   <div class="result-card" id="resultCard">
     <div class="result-icon" id="resultIcon"></div>
     <div class="result-title" id="resultTitle"></div>
@@ -290,6 +293,94 @@
   let todayStatus = { checkIn: null, checkOut: null };
   let isOutside = false;
 
+  // ==================== 📴 ลงเวลาแบบออฟไลน์ ====================
+  // ระบบล่ม/เน็ตหลุดตอนกด → เก็บเวลาที่กดจริง+พิกัดไว้ในมือถือ แล้วส่งเข้าระบบเองเมื่อกลับมาปกติ
+  const OQ_KEY = 'pea_offline_q_v1', ID_KEY = 'pea_ident_v1', TD_KEY = 'pea_today_v1';
+  let offlineMode = false, oqSyncing = false;
+  function lsGet(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  function oqAll() { return lsGet(OQ_KEY, []); }
+  function oqSave(q) { const cut = Date.now() - 3 * 86400000; return lsSet(OQ_KEY, q.filter(x => x.status === 'pending' || (x.doneAt || x.ts) > cut)); }
+  function dayKey(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function fmtHM(ts) { const d = new Date(ts); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function fmtDM(ts) { const d = new Date(ts); return d.getDate() + '/' + (d.getMonth() + 1); }
+  function saveTodaySnapshot() { lsSet(TD_KEY, { day: dayKey(), st: { checkIn: todayStatus.checkIn || null, checkOut: todayStatus.checkOut || null } }); }
+  function queueOffline(action, note) {
+    if (!gpsReady || currentLat == null || !employeeData) return null;
+    const q = oqAll(), now = Date.now();
+    const it = { qid: 'q' + now.toString(36) + Math.random().toString(36).slice(2, 7), type: action === 'checkin' ? 'in' : 'out', ts: now,
+      lat: currentLat, lng: currentLng, accuracy: gpsAccuracy || 0, note: note || '', empId: employeeData.id, lineUID: lineUID || '', status: 'pending' };
+    q.push(it);
+    return oqSave(q) ? it : null;
+  }
+  async function gasGetT(params, ms) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms || 25000);
+    try {
+      const res = await fetch(GAS_URL + '?' + new URLSearchParams(params).toString(), { redirect: 'follow', signal: ctl.signal });
+      const text = await res.text();
+      try { return JSON.parse(text); } catch (e) { return null; }
+    } finally { clearTimeout(t); }
+  }
+  async function syncOfflineQueue() {
+    if (oqSyncing) return;
+    const q = oqAll();
+    const pend = q.filter(x => x.status === 'pending').sort((a, b) => a.ts - b.ts);
+    if (!pend.length) { renderOfflineUI(); return; }
+    oqSyncing = true; renderOfflineUI(true);
+    for (const it of pend) {
+      let res = null;
+      try {
+        res = await gasGetT({ action: 'syncOffline', qid: it.qid, type: it.type, ts: it.ts, lat: it.lat, lng: it.lng,
+          accuracy: it.accuracy, note: it.note, empId: it.empId, lineUID: it.lineUID }, 25000);
+      } catch (e) { res = null; }
+      if (!res || res.retry) break;   // ยังส่งไม่ได้ → ลองใหม่รอบหน้า
+      it.status = res.success ? 'sent' : 'failed';
+      it.msg = res.success ? (res.dup ? res.message : (res.review ? 'ส่งแล้ว · รอแอดมินตรวจ' : 'ส่งแล้ว')) : (res.message || 'ส่งไม่สำเร็จ');
+      it.doneAt = Date.now();
+      oqSave(q);
+      if (res.success && !res.dup) showResult(true, '✅ ส่งรายการออฟไลน์เข้าระบบแล้ว: ' + (it.type === 'in' ? 'เช็คอิน ' : 'เช็คเอาต์ ') + fmtHM(it.ts) + ' น. (ใช้เวลาที่กดจริง)');
+    }
+    oqSyncing = false; renderOfflineUI();
+  }
+  function renderOfflineUI(busy) {
+    const bar = document.getElementById('offlineBar'), card = document.getElementById('offlineCard');
+    if (!bar || !card) return;
+    const q = oqAll(), pend = q.filter(x => x.status === 'pending');
+    bar.style.display = pend.length ? 'flex' : 'none';
+    bar.style.alignItems = 'center'; bar.style.gap = '8px';
+    bar.innerHTML = '<span style="flex:1">📤 มี ' + pend.length + ' รายการรอส่ง · ' + (busy ? 'กำลังส่ง...' : 'ระบบจะส่งให้อัตโนมัติ') + '</span>' +
+      '<button onclick="syncOfflineQueue()" style="border:none;background:#fff;color:#B35C00;border-radius:8px;padding:6px 10px;font-family:inherit;font-weight:700;font-size:12px">ส่งตอนนี้</button>';
+    if (!q.length) { card.style.display = 'none'; return; }
+    const pill = x => x.status === 'pending' ? '<span style="background:#FFF3E0;color:#B35C00;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px">รอส่ง</span>'
+      : x.status === 'sent' ? '<span style="background:#E8F5E9;color:#2E7D32;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px">ส่งแล้ว</span>'
+      : '<span style="background:#FFEBEE;color:#C62828;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px">ไม่สำเร็จ</span>';
+    card.style.display = 'block';
+    card.innerHTML = '<div style="font-weight:700;font-size:14px;margin-bottom:6px">📴 รายการที่บันทึกในเครื่อง</div>' +
+      q.slice().sort((a, b) => b.ts - a.ts).slice(0, 6).map(x => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px dashed var(--border);font-size:13px"><span>' +
+        (x.type === 'in' ? 'เช็คอิน ' : 'เช็คเอาต์ ') + fmtDM(x.ts) + ' ' + fmtHM(x.ts) + (x.msg && x.status !== 'pending' && x.msg !== 'ส่งแล้ว' ? '<br><small style="color:var(--muted)">' + String(x.msg).replace(/[<>&]/g, '') + '</small>' : '') +
+        '</span>' + pill(x) + '</div>').join('') +
+      '<div style="font-size:11.5px;color:var(--muted);margin-top:6px">ข้อมูลอยู่ในมือถือจนส่งสำเร็จ ปิดแอปได้ไม่หาย · ต้องส่งภายใน 48 ชม.</div>';
+  }
+  // ใช้ตัวตนที่จำไว้จากครั้งก่อน เมื่อ LINE/ระบบโหลดไม่ขึ้น
+  function useCachedIdentity() {
+    const id = lsGet(ID_KEY, null);
+    if (!id || !id.emp || (lineUID && id.uid !== lineUID)) return false;
+    lineUID = id.uid; employeeData = id.emp; offlineMode = true;
+    document.getElementById('userName').textContent = employeeData.name;
+    document.getElementById('userSub').textContent = '📴 โหมดออฟไลน์ · จำตัวตนจากครั้งก่อน';
+    if (employeeData.picUrl) document.getElementById('userAvatar').innerHTML = '<img src="' + employeeData.picUrl + '">';
+    const pos = employeeData.position || '';
+    isB1Employee = pos.includes('B1') || pos.replace(/[^a-zA-Z0-9]/g, '').includes('B1');
+    const snap = lsGet(TD_KEY, null);
+    todayStatus = (snap && snap.day === dayKey()) ? snap.st : { checkIn: null, checkOut: null };
+    oqAll().filter(x => x.status === 'pending' && dayKey(new Date(x.ts)) === dayKey()).forEach(x => {
+      if (x.type === 'in') todayStatus.checkIn = fmtHM(x.ts); else todayStatus.checkOut = fmtHM(x.ts);
+    });
+    window._isHoliday = !isB1Employee && new Date().getDay() === 0;
+    updateStatusUI(); updateButtons(); updateStatusDisplay();
+    return true;
+  }
+
   // ==================== Init ====================
   window.onload = async () => {
     setHeaderDate();
@@ -297,6 +388,10 @@
     await initLiff();
     setOverlay(false);
     startGPS();
+    renderOfflineUI();
+    syncOfflineQueue();
+    setInterval(syncOfflineQueue, 30000);
+    window.addEventListener('online', syncOfflineQueue);
   };
 
   async function initLiff() {
@@ -316,6 +411,7 @@
       const res = await gasGet({ action: 'getEmployeeByUID', uid: lineUID });
       if (res && res.success && res.employee) {
         employeeData = res.employee;
+        lsSet(ID_KEY, { uid: lineUID, emp: employeeData, at: Date.now() });   // จำไว้ใช้ตอนระบบล่ม
         document.getElementById('userName').textContent = employeeData.name;
         document.getElementById('userSub').textContent = `${employeeData.position || ''} ${employeeData.dept || ''}`.trim() || 'พนักงาน';
         if (profile.pictureUrl) {
@@ -362,13 +458,17 @@
         }
         updateStatusUI();
         updateButtons();
+        saveTodaySnapshot();
         loadRewardData(); // โหลดคะแนน/Badge ไว้ล่วงหน้า สำหรับกล่องข้อมูลในป็อปอัพยืนยัน
+      } else if (!res && useCachedIdentity()) {
+        // ระบบไม่ตอบ → ใช้ตัวตนที่จำไว้ (ลงเวลาแบบออฟไลน์ได้)
       } else {
         document.getElementById('userName').textContent = '❌ ไม่พบข้อมูลพนักงาน';
         document.getElementById('userSub').textContent = 'กรุณาติดต่อผู้ดูแลระบบ';
       }
     } catch (err) {
       console.error('LIFF error:', err);
+      if (useCachedIdentity()) return;   // LINE/ระบบล่ม → ใช้ตัวตนที่จำไว้
       document.getElementById('userName').textContent = '❌ เกิดข้อผิดพลาด';
       document.getElementById('userSub').textContent = err.message;
     }
@@ -698,14 +798,17 @@
       if (action === 'checkin' && selfieBase64) params.selfie = selfieBase64;
       if (action === 'checkin' && isB1Employee && selectedShift) params.selectedShift = selectedShift;
 
-      const res = await gasGet(params);
+      let res = null;
+      try { res = await gasGetT(params, 40000); } catch (e) { res = null; }
       setOverlay(false);
 
+      if (!res) { saveOffline(action, note); return; }   // ระบบไม่ตอบ → เก็บไว้ในมือถือ
       if (res && res.success) {
         if (action === 'checkin') todayStatus.checkIn = res.time;
         else todayStatus.checkOut = res.time;
         updateButtons();
         updateStatusDisplay();
+        saveTodaySnapshot();
         const shiftTxt = res.shift ? ' | ' + res.shift : '';
         showResult(true,
           action === 'checkin'
@@ -719,8 +822,19 @@
       }
     } catch(err) {
       setOverlay(false);
-      showResult(false, 'เกิดข้อผิดพลาด', 'กรุณาตรวจสอบสัญญาณอินเทอร์เน็ตครับ');
+      saveOffline(action, note);
     }
+  }
+
+  function saveOffline(action, note) {
+    const it = queueOffline(action, note);
+    if (!it) { showResult(false, 'ส่งเข้าระบบไม่สำเร็จ และบันทึกในเครื่องไม่ได้ (ไม่มีพิกัด GPS) กรุณาลองใหม่'); return; }
+    if (action === 'checkin') todayStatus.checkIn = fmtHM(it.ts); else todayStatus.checkOut = fmtHM(it.ts);
+    updateButtons(); updateStatusDisplay(); saveTodaySnapshot(); renderOfflineUI();
+    showResult(true, '📴 ระบบไม่ตอบ จึงบันทึกไว้ในมือถือแล้ว: ' + (action === 'checkin' ? 'เช็คอิน ' : 'เช็คเอาต์ ') + fmtHM(it.ts) +
+      ' น. · ระบบจะส่งให้อัตโนมัติเมื่อกลับมาปกติ ไม่ต้องกดซ้ำ');
+    document.getElementById('resultIcon').textContent = '📴';
+    document.getElementById('resultTitle').textContent = 'บันทึกในเครื่องแล้ว';
   }
 
   // ==================== UI ====================
